@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solveit-mochi"
+version = "0.1.0"
+description = "Mochi: open-source multi-bot progressive web app backed by SolveIt dialogs."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "python-fasthtml",
+    "fastlite",
+    "fastcore",
+    "httpx",
+    "html2text",
+    "mistlefoot",
+    "mistletoe",
+    "aihist",
+    "PyJWT",
+    "pillow",
+    "dialoghelper",
+    "uvicorn",
+    "websockets",
+]
+
+[project.optional-dependencies]
+browser = ["playwright"]
+
+[tool.setuptools]
+packages = ["solveit_bot"]

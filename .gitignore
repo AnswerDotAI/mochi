@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+.ipynb_checkpoints/
+
+# Runtime state and secrets (kept outside package in SOLVEIT_BOT_DATA by default)
+*.db
+*.db-shm
+*.db-wal
+.auth_email
+.internal_key
+.sesskey
+vault.json
+workspace/
+skills/
+browser_profile/
+.env
+.env.*

@@ -76,7 +76,7 @@ def _icon_png(size: int) -> bytes:
 def auth_before(req, sess):
     if not auth_required(): return None
     if not auth_enabled():
-        return Response('Mochi auth is required on public hosts. Configure SOLVEIT_AUTH_EMAIL (or .auth_email) and run with AAI_USER_KEY.', status_code=503)
+        return Response('Mochi auth is required on public hosts. Configure AAI_USER_EMAIL (or SOLVEIT_AUTH_EMAIL / .auth_email) and run with AAI_USER_KEY.', status_code=503)
     if sess.get('auth'): return None
     if 'hx-request' in req.headers: return Redirect('/login')
     p = req.url.path
@@ -121,7 +121,7 @@ def setup_pwa_and_auth(app, port=None):
     @app.get('/login')
     def login_view(sess, err: str = ''):
         if not auth_required(p) or sess.get('auth'): return Redirect('/')
-        if not auth_enabled(p): return login_page('Authentication is misconfigured: set SOLVEIT_AUTH_EMAIL and launch with AAI_USER_KEY.')
+        if not auth_enabled(p): return login_page('Authentication is misconfigured: set AAI_USER_EMAIL (or SOLVEIT_AUTH_EMAIL) and launch with AAI_USER_KEY.')
         return login_page(err)
 
     @app.get('/signin_completed')

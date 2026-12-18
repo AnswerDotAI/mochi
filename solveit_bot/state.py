@@ -6,7 +6,16 @@ from .rusty import RustyClient
 from .tools import next_run_ts, now_iso, open_db, slugify, upd_bot
 from .vault import PKG_DIR, data_dir, db_path as default_db_path, internal_key, skills_root, vault_path, ws_root
 
-BOT_DIR = os.environ.get('SOLVEIT_BOT_DIR', 'grokbot')
+def _default_bot_dir():
+    if env := os.environ.get('SOLVEIT_BOT_DIR', '').strip(): return env.strip('/')
+    if root := os.environ.get('JUPYGATE_ROOT', '').strip():
+        try:
+            home, r = Path.home().resolve(), Path(root).resolve()
+            if home != r and home.is_relative_to(r): return f'{home.relative_to(r).as_posix()}/grokbot'
+        except (OSError, RuntimeError, ValueError): pass
+    return 'grokbot'
+
+BOT_DIR = _default_bot_dir()
 PKG_ROOT = str(Path(__file__).resolve().parent.parent)
 SETUP_CODE = 'from solveit_bot.tools import *'
 CORE_TOOLS = ('ask_human', 'set_bot_status', 'notify_user', 'restart_mochi')

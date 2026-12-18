@@ -601,8 +601,13 @@ setup_toasts(app)
 hub = BotHub()
 setup_pwa_and_auth(app, port=int(os.environ.get('PORT', 8000)))
 
+STARTER_BOTS = ('ricy', 'greentea', 'taro', 'yuzu')
+
 @app.startup
-async def _on_start(): await hub.sync_bots()
+async def _on_start():
+    await hub.sync_bots()
+    if os.environ.get('SOLVEIT_SEED_BOTS') == '1' and not hub.bots():
+        for k in STARTER_BOTS: await hub.create_bot(PERSONAS[k]['name'], template=k)
 
 @app.startup(bg=True)
 async def _on_bg(): await hub.watch_loop()
@@ -1008,7 +1013,7 @@ def vault_body_ui():
         hx_post='/vault/add', hx_swap='none', style='display:flex;flex-direction:column;gap:8px'
     )
     return Div(
-        Div(Strong('Vault'), P('Stored in a 0600 file outside dialogs. Bots reference keys via {{vault:key}} without seeing raw values.', style='margin:0;color:var(--muted);font-size:12.5px'), *rows, form, cls='gb-card'),
+        Div(Strong('Vault'), P('Stored in a private file outside dialogs. Bots reference keys via {{vault:key}} without seeing raw values.', style='margin:0;color:var(--muted);font-size:12.5px'), *rows, form, cls='gb-card'),
         Div(Strong('Auto-Review Rules'), *r_rows, cls='gb-card') if r_rows else '',
         id='vault-body', style='display:flex;flex-direction:column;gap:10px'
     )
@@ -1126,8 +1131,8 @@ async def conn_view(): return await _hub_route('apps')
 async def setup_view():
     minfo, bst = await asyncio.gather(hub.models_info(), hub.browser.status())
     checks = [
-        ('Owner authentication enforced', auth_enabled() or not is_public_host(), 'Signed-in owner required on public hosts' if auth_enabled() else ('Local dev mode' if not is_public_host() else 'Set SOLVEIT_AUTH_EMAIL and AAI_USER_KEY')),
-        ('Persistent 0600 session secret', sesskey_path().exists(), str(data_dir())),
+        ('Owner authentication enforced', auth_enabled() or not is_public_host(), 'Signed-in owner required on public hosts' if auth_enabled() else ('Local dev mode' if not is_public_host() else 'Set AAI_USER_EMAIL (or SOLVEIT_AUTH_EMAIL) and AAI_USER_KEY')),
+        ('Persistent private session secret', sesskey_path().exists(), str(data_dir())),
         ('Headless Chromium browser', bool(bst.get('ready') or bst.get('executable')), bst.get('executable') or 'Not installed'),
         ('Model catalog connected', bool(minfo['models']), f'{len(minfo["models"])} models available'),
         ('AI subscription plans connected', bool(minfo['plans']), f'{len(minfo["plans"])} plan models ready' if minfo['plans'] else 'Connect Claude, ChatGPT, or Antigravity at solve.it.com/billing#subscriptions'),
@@ -1508,4 +1513,6 @@ async def sse_events():
             else: yield sse_message(json.dumps(data), event=ev)
     return EventStream(gen())
 
-if __name__ == '__main__': serve(port=int(os.environ.get('PORT', 8000)))
+if __name__ == '__main__':
+    from .cli import main
+    main()

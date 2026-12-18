@@ -4,7 +4,7 @@ Mochi is an open-source multi-bot web workspace and installable progressive web 
 
 ## Quick start with an agent
 
-Give [PROMPT.md](PROMPT.md) to a coding agent or paste it into a fresh SolveIt dialog. It walks through SolveIt setup, connecting your existing AI subscriptions, installing Mochi and rootless Chromium, locking public sign-in to your email, and verifying `/setup`.
+Give [PROMPT.md](PROMPT.md) to a coding agent or paste it into a fresh SolveIt dialog. It walks through connecting your AI subscriptions, installing Mochi, launching `mochi --seed`, and verifying `/setup`.
 
 ## What Mochi includes
 
@@ -18,15 +18,15 @@ Give [PROMPT.md](PROMPT.md) to a coding agent or paste it into a fresh SolveIt d
 
 ## Manual installation
 
-Clone the repository and install Mochi with optional Playwright browser support:
+Install directly from GitHub or clone for editable development and self-editing with `Ricy`:
 
 ```bash
 git clone https://github.com/AnswerDotAI/mochi.git
 cd mochi
-uv pip install -e ".[browser]"
+uv pip install -e .
 ```
 
-On a hosted SolveIt container without `sudo`, install Chromium into `/app/data/.cache/ms-playwright` and unpack the five missing Debian Bookworm shared libraries into `/app/data/.local/chrome-libs` (exact commands are in [PROMPT.md](PROMPT.md)).
+Mochi drives headless Chromium through `fastcdp`. Hosted SolveIt images pre-install Chrome for Testing at `FASTCDP_TESTING_DIR`. Locally, `fastcdp` uses installed Chrome/Chromium or a build from `fastcdp-setup --install stable`.
 
 ## Running Mochi
 
@@ -35,25 +35,23 @@ On a hosted SolveIt container without `sudo`, install Chromium into `/app/data/.
 Run against a local SolveIt gateway (default `http://127.0.0.1:5001`):
 
 ```bash
-SOLVEIT_URL=http://127.0.0.1:5001 uvicorn solveit_bot.app:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 2
+SOLVEIT_URL=http://127.0.0.1:5001 mochi --host 127.0.0.1 --port 8000
 ```
 
 ### Hosted SolveIt (`*.solveit.pub`)
 
-1. Write your SolveIt login email to `/app/data/mochi_data/.auth_email` with mode `0600` (or set `SOLVEIT_AUTH_EMAIL`).
-2. Do not launch Mochi from `AUTORUN/` on a public host. `rustygate` strips `AAI_USER_KEY` from dialog kernels, and Mochi fails closed with HTTP `503` whenever public authentication cannot initialize.
-3. Start an auto-restarting loop inside an authenticated SolveIt terminal session (where `AAI_USER_KEY` is present):
+1. SolveIt injects `AAI_USER_KEY`, `AAI_USER_EMAIL`, `JUPYGATE_URL`, `JUPYGATE_ROOT`, and `FASTCDP_TESTING_DIR` into kernels, `AUTORUN`, and terminals automatically. Set `SOLVEIT_AUTH_EMAIL` (comma-separated) only if you want additional accounts to sign in.
+2. Start an auto-restarting loop (in `tmux`, a SolveIt dialog, or a terminal; `--seed` creates starter bots when none exist):
 
 ```bash
-export PYTHONPATH=/app/data/mochi PORT=8000 JUPYGATE_URL=http://127.0.0.1:8787 SOLVEIT_BOT_DATA=/app/data/mochi_data
-tmux new-session -d -s mochi 'while true; do uvicorn solveit_bot.app:app --app-dir /app/data/mochi --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 2; sleep 1; done'
+tmux new-session -d -s mochi 'while true; do mochi --seed; sleep 1; done'
 ```
 
-4. Sign in at `https://<your-public-host>/setup` to verify owner authentication, persistent session secrets, headless Chromium, model catalog access, and connected AI plans. Install Mochi from your mobile or desktop browser menu as a PWA.
+3. Sign in at `https://<your-public-host>/setup` to verify owner authentication, persistent session secrets, headless Chromium, model catalog access, and connected AI plans. Install Mochi from your mobile or desktop browser menu as a PWA.
 
 ## Security and state layout
 
-- **Out-of-package state.** SQLite state (`mochi.db`), `vault.json`, `.auth_email`, `.internal_key`, `0600` `.sesskey`, workspace files, skills, and `browser_profile/` live in `SOLVEIT_BOT_DATA` (default `/app/data/mochi_data` on SolveIt, `~/.mochi_data` locally). No runtime state or secret lives inside the repository.
+- **Out-of-package state.** SQLite state (`mochi.db`), `vault.json`, `.auth_email`, `.internal_key`, `.sesskey`, workspace files, skills, and `browser_profile/` live in `SOLVEIT_BOT_DATA` (default `~/mochi_data`), created with private permissions (`0700`/`0600` in owner or standalone homes; `02750`/`0640` in setgid employee homes). No runtime state or secret lives inside the repository.
 - **Fail-closed public access.** On public hosts (`PUBLIC_DOMAINS`), all app pages, SSE streams (`/events`), and live browser WebSockets (`/ws/computer`) require Solve Auth sign-in matching your email allowlist. Unauthenticated `/ws/computer` handshakes return HTTP `403`. All mutating endpoints require `POST`.
 - **Sandboxed public Pages.** Published bot Pages at `/pages/{slug}` remain shareable without login and serve `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`. Anonymous visitors never see private SolveIt links.
 
@@ -61,10 +59,11 @@ tmux new-session -d -s mochi 'while true; do uvicorn solveit_bot.app:app --app-d
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SOLVEIT_BOT_DATA` | `/app/data/mochi_data` or `~/.mochi_data` | Directory outside the repo for DB, secrets, workspace, skills, and browser profile |
-| `SOLVEIT_AUTH_EMAIL` | reads `.auth_email` | Comma-separated SolveIt email allowlist for public hosts |
-| `SOLVEIT_BOT_DIR` | `grokbot` | SolveIt folder holding bot `.ipynb` dialogs |
-| `JUPYGATE_URL` | auto-detected | Internal `rustygate` API base URL inside hosted SolveIt containers |
+| `SOLVEIT_BOT_DATA` | `~/mochi_data` | Private directory outside the repo for DB, secrets, workspace, skills, and browser profile |
+| `AAI_USER_EMAIL` | injected by SolveIt | Default SolveIt login email allowlist when `SOLVEIT_AUTH_EMAIL` and `.auth_email` are unset |
+| `SOLVEIT_AUTH_EMAIL` | `.auth_email`, else `AAI_USER_EMAIL` | Optional comma-separated SolveIt email allowlist override for public hosts |
+| `SOLVEIT_BOT_DIR` | `grokbot` (or `home/<user>/grokbot`) | SolveIt folder holding bot `.ipynb` dialogs |
+| `JUPYGATE_URL` | inherited or `/run/rustygate/<uid>/rg.sock` | Internal `rustygate` API base URL (Unix socket or HTTP) inside hosted SolveIt containers |
 | `SOLVEIT_URL` | `http://127.0.0.1:5001` | SolveIt base URL for local development |
 | `PORT` | `8000` | HTTP listen port matching `PUBLIC_DOMAINS` |
 
@@ -73,10 +72,11 @@ tmux new-session -d -s mochi 'while true; do uvicorn solveit_bot.app:app --app-d
 | File | Responsibility |
 | --- | --- |
 | `solveit_bot/app.py` | FastHTML UI, HTMX 4 partials, SSE stream, `/ws/computer` WebSocket, routes |
+| `solveit_bot/cli.py` | `mochi` CLI entry point (`--host`, `--port`, `--seed`) |
 | `solveit_bot/state.py` | `BotHub` orchestration, personas, prompt sync, tool toggles, routines, forks |
-| `solveit_bot/browser.py` | Persistent Playwright Chromium session, CDP screencast, direct input, walkthrough recorder |
+| `solveit_bot/browser.py` | Persistent `fastcdp` Chromium session, CDP screencast, direct input, walkthrough recorder |
 | `solveit_bot/tools.py` | Tools imported into bot SolveIt dialogs and SQLite schema setup |
-| `solveit_bot/rusty.py` | Async client for SolveIt's `rustygate` HTTP API |
+| `solveit_bot/rusty.py` | Async HTTP/UDS client for SolveIt's `rustygate` API |
 | `solveit_bot/auth_pwa.py` | Solve Auth gating, PWA manifest, icons, service worker |
-| `solveit_bot/vault.py` | Out-of-package data paths, `0600` secret vault, `{{vault:key}}` redaction |
+| `solveit_bot/vault.py` | Private out-of-package data paths, secret vault, `{{vault:key}}` redaction |
 | `solveit_bot/mcp_client.py` | JSON-RPC client for external MCP tool servers |

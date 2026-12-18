@@ -1,6 +1,7 @@
 import asyncio, json, os, re, secrets, time, httpx, html2text
 from datetime import datetime, timedelta, timezone
 from fastcore.utils import *
+from fastcore.xtras import mkdir_private
 from fastlite import database
 from .mcp_client import fmt_mcp_result, fmt_mcp_tools, mcp_rpc
 from .vault import check_rule, db_path, internal_key, internal_url, safe_path, skills_root, vault_get, vault_names, vault_redact, vault_resolve, ws_root
@@ -26,7 +27,7 @@ def _ensure_cols(tbl, specs):
 def open_db(path=None):
     "Open the shared SQLite state store in WAL mode and ensure tables exist."
     p = Path(path) if path else db_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
+    mkdir_private(p.parent)
     db = database(p, wal=True)
     db.t.bots.create(path=str, name=str, role=str, template=str, status=str, summary=str, thinking=int, msg_id=str, avatar=str, vibe=str, auto_review=int, disabled_tools=str, updated_at=str, pk='path', if_not_exists=True)
     _ensure_cols(db.t.bots, [('msg_id', str, ''), ('avatar', str, ''), ('vibe', str, ''), ('auto_review', int, 1), ('disabled_tools', str, '[]')])

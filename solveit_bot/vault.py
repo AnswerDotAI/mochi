@@ -1,37 +1,29 @@
 import json, os, re, secrets
 from fastcore.utils import *
+from fastcore.xtras import atomic_save, mkdir_private
 
 PKG_DIR = Path(__file__).resolve().parent
 VAULT_RE = re.compile(r'\{\{vault:([a-zA-Z0-9_.-]+)\}\}')
 
 def data_dir():
-    if env := os.environ.get('SOLVEIT_BOT_DATA', '').strip(): p = Path(env).expanduser().resolve()
-    elif Path('/app/data').is_dir(): p = Path('/app/data/mochi_data')
-    else: p = Path('~/.mochi_data').expanduser()
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    env = os.environ.get('SOLVEIT_BOT_DATA', '').strip()
+    p = (Path(env).expanduser() if env else Path.home() / 'mochi_data').resolve()
+    return mkdir_private(p)
 
 def db_path():
     if env := os.environ.get('SOLVEIT_BOT_DB', '').strip(): return Path(env).expanduser().resolve()
     return data_dir() / 'mochi.db'
 
-def ws_root():
-    p = Path(os.environ.get('SOLVEIT_BOT_WORKSPACE', data_dir() / 'workspace')).expanduser().resolve()
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+def ws_root(): return mkdir_private(Path(os.environ.get('SOLVEIT_BOT_WORKSPACE', data_dir() / 'workspace')).expanduser().resolve())
 
-def skills_root():
-    p = Path(os.environ.get('SOLVEIT_BOT_SKILLS', data_dir() / 'skills')).expanduser().resolve()
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+def skills_root(): return mkdir_private(Path(os.environ.get('SOLVEIT_BOT_SKILLS', data_dir() / 'skills')).expanduser().resolve())
 
 def vault_path(): return Path(os.environ.get('SOLVEIT_BOT_VAULT', data_dir() / 'vault.json')).expanduser().resolve()
 
 def sesskey_path():
     p = data_dir() / '.sesskey'
     if not p.exists():
-        p.write_text(secrets.token_urlsafe(32))
-        os.chmod(p, 0o600)
+        with atomic_save(p, 'w', private=True) as f: f.write(secrets.token_urlsafe(32))
     return p
 
 def safe_path(root, rel):
@@ -46,10 +38,7 @@ def vault_load():
     return json.loads(p.read_text())
 
 def vault_save(data):
-    p = vault_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, indent=2))
-    os.chmod(p, 0o600)
+    with atomic_save(vault_path(), 'w', private=True) as f: f.write(json.dumps(data, indent=2))
 
 def vault_set(key, value, desc=''):
     k = re.sub(r'[^a-zA-Z0-9_.-]+', '_', str(key).strip())
@@ -104,10 +93,8 @@ def internal_key():
     if env := os.environ.get('SOLVEIT_BOT_INTERNAL_KEY', '').strip(): return env
     for p in (data_dir() / '.internal_key', PKG_DIR / '.internal_key'):
         if p.exists(): return p.read_text().strip()
-    p = data_dir() / '.internal_key'
-    k = secrets.token_hex(16)
-    p.write_text(k)
-    os.chmod(p, 0o600)
+    p, k = data_dir() / '.internal_key', secrets.token_hex(16)
+    with atomic_save(p, 'w', private=True) as f: f.write(k)
     return k
 
 def internal_url():
@@ -120,5 +107,6 @@ def auth_email_re():
             if p.exists():
                 raw = p.read_text().strip()
                 break
+    if not raw: raw = os.environ.get('AAI_USER_EMAIL', '').strip()
     emails = [e.strip() for e in raw.split(',') if e.strip()]
     return '(?i:' + '|'.join(re.escape(e) for e in emails) + ')' if emails else ''

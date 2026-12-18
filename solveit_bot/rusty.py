@@ -1,5 +1,6 @@
 import base64, json, os, httpx
 from urllib.parse import quote, urlparse
+from fastcore.net import split_uds_url
 from fastcore.utils import *
 
 def _default_token(url, token):
@@ -18,17 +19,23 @@ def _link_base(url):
         return f'{base.scheme or "https"}://{host}'.rstrip('/')
     return url
 
+def _detect_jupygate():
+    if env := os.environ.get('JUPYGATE_URL', '').strip(): return env
+    if hasattr(os, 'getuid') and (sock := Path(f'/run/rustygate/{os.getuid()}/rg.sock')).exists(): return f'unix:{sock}'
+    return ''
+
 class RustyClient:
     "Thin async HTTP client for SolveIt's rustygate API endpoints."
     def __init__(self, url=None, token=None):
-        jg = os.environ.get('JUPYGATE_URL', '').rstrip('/') if not url and not os.environ.get('SOLVEIT_URL') and (os.environ.get('AAI_USER_KEY') or os.environ.get('PRIVATE_DOMAIN')) else ''
-        self.url = (url or os.environ.get('SOLVEIT_URL', 'http://localhost:5001')).rstrip('/')
+        is_uds = bool(url and str(url).startswith(('unix:', 'http+unix://')))
+        jg = str(url).rstrip('/') if is_uds else ('' if (url or os.environ.get('SOLVEIT_URL')) else _detect_jupygate().rstrip('/'))
+        self.url = (os.environ.get('SOLVEIT_URL', 'http://localhost:5001') if is_uds else (url or os.environ.get('SOLVEIT_URL', 'http://localhost:5001'))).rstrip('/')
         self.token = _default_token(self.url, token)
         self.link_base = _link_base(self.url)
-        base_url = f'{jg}/api' if jg else f'{self.url}/rusty/api'
-        hdrs = {'x-api-token': os.environ['AAI_USER_KEY']} if jg and os.environ.get('AAI_USER_KEY') else None
+        base, uds = split_uds_url(jg or f'{self.url}/rusty')
+        transport = httpx.AsyncHTTPTransport(uds=uds) if uds else None
         cookies = None if jg else ({'_solveit': self.token} if self.token else None)
-        self.http = httpx.AsyncClient(base_url=base_url, headers=hdrs, cookies=cookies, timeout=httpx.Timeout(60, read=None))
+        self.http = httpx.AsyncClient(base_url=f'{base.rstrip("/")}/api', cookies=cookies, transport=transport, timeout=httpx.Timeout(60, read=None))
 
     async def aclose(self): await self.http.aclose()
 
@@ -38,7 +45,7 @@ class RustyClient:
         return r.json() if r.content else {}
 
     async def mkdir(self, path):
-        r = await self.http.put(f'/contents/{quote(path, safe="/")}', json={'type': 'directory'})
+        r = await self.http.put(f'/contents/{quote(path, safe="/")}', params={'parents': 'true'}, json={'type': 'directory'})
         if r.status_code not in (200, 201, 409): r.raise_for_status()
 
     async def upload_file(self, path, data: bytes):
@@ -48,7 +55,7 @@ class RustyClient:
 
     async def list_dialogs(self, path='', depth=1):
         r = await self.http.get('/dialogs', params={'path': path, 'depth': depth})
-        if r.status_code == 404 or (r.status_code == 400 and 'No such file' in r.text): return []
+        if r.status_code in (403, 404) or (r.status_code == 400 and 'No such file' in r.text): return []
         r.raise_for_status()
         return r.json().get('items', [])
 

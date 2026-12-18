@@ -12,7 +12,7 @@ dependencies = [
     "python-fasthtml",
     "fastlite",
     "fastcore>=2.3.24",
-    "fastcdp>=0.0.38",
+    "fastcdp>=0.0.39",
     "httpx",
     "html2text",
     "mistlefoot",

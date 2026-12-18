@@ -1,4 +1,4 @@
-import asyncio, json, platform, re
+import asyncio, json, re
 from contextlib import suppress
 from fastcore.utils import *
 from fastcore.xtras import mkdir_private
@@ -7,7 +7,6 @@ from .vault import data_dir, vault_redact, vault_resolve
 
 VIEWPORT = (1280, 800)
 _BTN_BITS = dict(left=1, right=2, middle=4)
-_MOD_NAMES = dict(alt=1, control=2, ctrl=2, meta=4, cmd=4, shift=8)
 _CLICK_ROLES = frozenset({'button', 'link', 'menuitem', 'tab', 'checkbox', 'radio', 'switch', 'option', 'textbox', 'combobox', 'searchbox'})
 
 def _chrome_exe():
@@ -43,17 +42,6 @@ def _fmt_target(info, fallback='page'):
     name = f'{role} "{lbl}"'.strip() if lbl else (role or fallback)
     return f'{name} ({sel})' if sel and sel != role else name
 
-async def _press_key(page, key, mods=0):
-    k = str(key or '')
-    if not k: return
-    if len(k) > 1 and '+' in k:
-        *parts, k = k.split('+')
-        for part in parts: mods |= _MOD_NAMES.get(part.strip().lower(), 0)
-    if mods & 4 and k.lower() in 'acvxzy' and platform.system() != 'Darwin': mods = (mods & ~4) | 2
-    try: await page.press(k, alt=bool(mods & 1), ctrl=bool(mods & 2), meta=bool(mods & 4), shift=bool(mods & 8))
-    except ValueError:
-        for typ in ('keyDown', 'keyUp'): await page.input.dispatchKeyEvent(type=typ, key=k, modifiers=mods)
-
 async def _click_target(page, target):
     t = str(target or '').strip()
     if not t: raise ValueError('Click target is required')
@@ -61,8 +49,7 @@ async def _click_target(page, target):
     except (ValueError, RuntimeError): pass
     ax = await page.ax_tree()
     hits = ax.grep(re.escape(t)) if ax else []
-    node = next((h for h in hits if h.role in _CLICK_ROLES and h.backend_id is not None), None)
-    if node is None: node = next((h for h in hits if h.backend_id is not None), None)
+    node = first(h for h in hits if h.role in _CLICK_ROLES and h.backend_id is not None) or first(h for h in hits if h.backend_id is not None)
     if node is None: raise ValueError(f'No element matches {t!r}')
     await page.click(node, timeout=5)
 
@@ -97,30 +84,24 @@ class BrowserSession:
             await self._reset_conn()
             mkdir_private(self.profile_dir)
             self._cdp = await CDP.launch(user_data_dir=self.profile_dir, headless=True, reuse=True, window_size=VIEWPORT)
-            ps = [t for t in await self._cdp.pages if not t.url.startswith(('chrome://', 'devtools://'))]
-            self._page = await (self._cdp.attach_page(ps[0].targetId) if ps else self._cdp.new_page())
-            await self._page.emulation.setDeviceMetricsOverride(width=VIEWPORT[0], height=VIEWPORT[1], deviceScaleFactor=1, mobile=False)
-            await self._page.page.enable()
+            t = first(t for t in await self._cdp.pages if not t.url.startswith(('chrome://', 'devtools://')))
+            self._page = await (self._cdp.attach_page(t.targetId) if t else self._cdp.new_page())
+            await self._page.set_viewport(*VIEWPORT)
             self._url = await self._page.url()
-            fid = (await self._page.page.getFrameTree())['frame']['id']
-            self._nav_task = asyncio.create_task(self._nav_loop(self._page, fid))
+            ready = asyncio.Event()
+            self._nav_task = asyncio.create_task(self._nav_loop(self._page, ready))
+            await ready.wait()
             return self._page
 
-    async def _nav_loop(self, page, fid):
+    async def _nav_loop(self, page, ready):
         try:
-            async with page.cdp.on('Page.frameNavigated', 'Page.navigatedWithinDocument') as q:
-                while page.is_open:
-                    m = await q.get()
-                    if m.get('sessionId') != page.sid: continue
-                    p = m['params']
-                    if m['method'] == 'Page.frameNavigated':
-                        if p['frame']['id'] != fid: continue
-                        self._url = p['frame']['url']
-                    else:
-                        if p['frameId'] != fid: continue
-                        self._url = p['url']
+            async with page.navigations() as urls:
+                ready.set()
+                async for u in urls:
+                    self._url = u
                     await self._emit_state(True)
         except (asyncio.CancelledError, Exception): pass
+        finally: ready.set()
 
     async def _stream_loop(self, page):
         try:
@@ -212,14 +193,13 @@ class BrowserSession:
         info = await self._el_info(x, y) if (self.recording and kind == 'mousePressed' and btn == 'left') else None
         if kind == 'mousePressed': self._focus, self._buttons = None, self._buttons | _BTN_BITS.get(btn, 0)
         elif kind == 'mouseReleased': self._buttons &= ~_BTN_BITS.get(btn, 0)
-        kw = dict(type=kind, x=x, y=y, modifiers=int(msg.get('modifiers', 0)), buttons=self._buttons)
-        if kind != 'mouseMoved': kw.update(button=btn, clickCount=int(msg.get('clickCount', 1)))
-        await p.input.dispatchMouseEvent(**kw)
+        await p.mouse(kind, x, y, button=btn, click_count=int(msg.get('clickCount', 1)),
+            modifiers=int(msg.get('modifiers', 0)), buttons=self._buttons)
         if info is not None: self._record('click', f'Click {_fmt_target(info, f"({int(x)}, {int(y)})")}', x=int(x), y=int(y), sel=info.get('selector', ''))
 
     async def _key_input(self, p, msg):
         k, mods = str(msg.get('key') or ''), int(msg.get('modifiers', 0))
-        await _press_key(p, k, mods)
+        await p.press(k, modifiers=mods)
         if len(k) == 1 and not (mods & 7): await self._rec_type(k)
         elif k == 'Backspace': await self._rec_type('\b')
         elif k in ('Enter', 'Tab', 'Escape'):
@@ -239,25 +219,22 @@ class BrowserSession:
         if op == 'mouse': await self._mouse_input(p, msg)
         elif op == 'wheel':
             dx, dy = float(msg.get('dx', 0)), float(msg.get('dy', 0))
-            await p.input.dispatchMouseEvent(type='mouseWheel', x=float(msg.get('x', 640)), y=float(msg.get('y', 400)),
-                deltaX=dx, deltaY=dy, modifiers=int(msg.get('modifiers', 0)))
+            await p.mouse('mouseWheel', float(msg.get('x', 640)), float(msg.get('y', 400)),
+                modifiers=int(msg.get('modifiers', 0)), dx=dx, dy=dy)
             if self.recording and abs(dy) >= 20: self._record('scroll', f'Scroll {"down" if dy > 0 else "up"}', dir='down' if dy > 0 else 'up', dy=int(dy))
         elif op == 'key': await self._key_input(p, msg)
         elif op == 'text' and (txt := str(msg.get('text') or '')):
-            await p.input.insertText(text=txt)
+            await p.insert_text(txt)
             await self._rec_type(txt)
         elif op == 'vault' and (key := str(msg.get('key') or '').strip()):
             ref = f'{{{{vault:{key}}}}}'
             if (val := vault_resolve(ref)) != ref:
-                await p.input.insertText(text=val)
+                await p.insert_text(val)
                 if self.recording: self._record('vault', f'Enter {ref} into {_fmt_target(await self._el_info(), "field")}', key=key)
 
     async def _click(self, p, kw):
         xy = (float(kw['x']), float(kw['y'])) if kw.get('x') is not None and kw.get('y') is not None else _parse_xy(kw.get('target'))
-        if not xy: return await _click_target(p, kw.get('target'))
-        await p.input.dispatchMouseEvent(type='mouseMoved', x=xy[0], y=xy[1])
-        for typ in ('mousePressed', 'mouseReleased'):
-            await p.input.dispatchMouseEvent(type=typ, x=xy[0], y=xy[1], button='left', clickCount=1)
+        await (p.click(xy) if xy else _click_target(p, kw.get('target')))
 
     async def act(self, op, **kw):
         async with self._lock:
@@ -273,11 +250,10 @@ class BrowserSession:
             if op == 'click': await self._click(p, kw)
             elif op == 'type':
                 if sel := kw.get('selector'): await _click_target(p, sel)
-                await p.input.insertText(text=vault_resolve(str(kw.get('text') or '')))
+                await p.insert_text(vault_resolve(str(kw.get('text') or '')))
                 if kw.get('press_enter'): await p.press('Enter')
-            elif op == 'press': await _press_key(p, kw.get('key') or 'Enter')
-            elif op == 'scroll':
-                await p.input.dispatchMouseEvent(type='mouseWheel', x=VIEWPORT[0] / 2, y=VIEWPORT[1] / 2, deltaX=0, deltaY=int(kw.get('dy') or 500))
+            elif op == 'press': await p.press(str(kw.get('key') or 'Enter'))
+            elif op == 'scroll': await p.scroll(dy=int(kw.get('dy') or 500))
             elif op == 'screenshot':
                 fmt = kw.get('fmt', 'png')
                 return await p.screenshot(format=fmt, quality=int(kw.get('quality', 72)) if fmt == 'jpeg' else None, raw=True)

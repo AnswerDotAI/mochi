@@ -124,8 +124,9 @@ class RustyClient:
         r = await self.http.delete(f'/contents/{quote(path, safe="/")}')
         if r.status_code not in (200, 204, 404): r.raise_for_status()
 
-    async def stream_prompt(self, kid, cell_id, use_thinking=False, mode=None):
-        body = {'cell': cell_id, 'use_thinking': bool(use_thinking)}
+    async def stream_prompt(self, kid, cell_id, use_thinking=False, mode=None, *, text=None):
+        body = {'cell': cell_id} if text is None else {'text': text, 'msgid': cell_id}
+        body['use_thinking'] = bool(use_thinking)
         if mode: body['mode'] = mode
         async with self.http.stream('POST', f'/kernels/{kid}/prompt', json=body) as r:
             r.raise_for_status()

@@ -8,6 +8,7 @@ from .mcp_client import mcp_rpc
 from .state import BOT_DIR, PERSONAS, BotHub, bot_persona, connectors_status, persona_key
 from .tools import now_iso, slugify
 from .auth_pwa import AUTH_SKIP, PWA_HDRS, auth_before, auth_enabled, auth_required, is_public_host, setup_pwa_and_auth
+from .room_web import install_rooms
 from .vault import data_dir, safe_path, sesskey_path, skills_root, vault_del, vault_names, vault_set, ws_root
 
 CSS = r"""
@@ -599,6 +600,7 @@ for h in app.hdrs:
         h.attrs['content'] = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content'
 setup_toasts(app)
 hub = BotHub()
+room_runner = install_rooms(app,hub,strip_tools)
 setup_pwa_and_auth(app, port=int(os.environ.get('PORT', 8000)))
 
 STARTER_BOTS = ('ricy', 'greentea', 'taro', 'yuzu')
@@ -610,10 +612,11 @@ async def _on_start():
         for k in STARTER_BOTS: await hub.create_bot(PERSONAS[k]['name'], template=k)
 
 @app.startup(bg=True)
-async def _on_bg(): await hub.watch_loop()
+async def _on_bg(): await asyncio.gather(hub.watch_loop(), room_runner.run())
 
 @app.shutdown
 async def _on_stop():
+    await room_runner.stop()
     await hub.browser.aclose()
     await hub.rusty.aclose()
 
@@ -801,6 +804,7 @@ def rail_ui(active_path=''):
             cls=f'gb-bot{" active" if act else ""}', style=f'--acc:{p["accent"]}'
         ))
     btm = Div(
+        A(NotStr(ICONS['grid']), Span('Rooms', cls='gb-label'), href='/rooms', cls='gb-rail-btn', title='Rooms'),
         Button(NotStr(ICONS['plus']), Span('New Mochi', cls='gb-label'), type='button', cls='gb-rail-btn', title='New Mochi (⌘N)', onclick="gbCloseRail();gbOpen('new-bot-dlg')"),
         Button(NotStr(ICONS['grid']), Span('Workspace', cls='gb-label'), type='button', cls='gb-rail-btn', title='Pages, Routines & Apps', hx_get='/partials/hub?tab=pages', onclick="gbCloseRail();gbOpen('hub-dlg')"),
         Button(Span('MO', cls='gb-me'), Span('Settings', cls='gb-label'), type='button', cls='gb-rail-btn', title='Settings (⌘,)', hx_get='/partials/vault', onclick="gbCloseRail();gbOpen('settings-dlg')"),

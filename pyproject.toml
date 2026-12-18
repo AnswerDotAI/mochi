@@ -30,3 +30,6 @@ mochi = "solveit_bot.cli:main"
 
 [tool.setuptools]
 packages = ["solveit_bot"]
+
+[tool.setuptools.package-data]
+solveit_bot = ["rooms.html"]

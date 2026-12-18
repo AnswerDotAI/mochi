@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Rooms · Mochi</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eeeef8;background:#121218;font:15px/1.45 system-ui,sans-serif;--f:#a6a6ba;--rim:#30303d;--pop:#d7c1ff}
+body,main{height:100dvh}main{display:grid;grid-template-columns:clamp(235px,26vw,335px) 1fr}section,aside{display:flex;flex-direction:column;min-height:0;min-width:0}aside{background:#1a1a23;padding:18px 12px;overflow:auto}section{border-left:1px solid var(--rim)}
+h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:18px}small,.muted,time{color:var(--f);font-size:13px}header,footer{padding:16px 22px}header{border-bottom:1px solid var(--rim)}footer{border-top:1px solid var(--rim)}
+button,input,textarea{font:inherit;color:inherit;border:0;border-radius:12px;padding:9px 13px;background:#282834}button,a{cursor:pointer}button:hover,.selected{background:#423653}button:disabled{opacity:.45}a,.link{color:var(--pop);background:none;text-decoration:none;font-size:13px;padding:4px}input,textarea{width:100%}input[type=checkbox]{width:auto;accent-color:var(--pop)}textarea{resize:vertical;min-height:50px}label{display:block;padding:7px 0}form{display:grid;gap:12px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.primary{background:var(--pop);color:#241333;font-weight:650}.primary:hover{background:#e8daff}
+#list button{width:100%;margin-bottom:4px;text-align:left;padding:11px;overflow-wrap:anywhere}#list button:not(.selected){background:transparent}#list button:hover{background:#333340}#list{flex:1;margin:15px 0}#log{overflow:auto;flex:1;scrollbar-width:thin;padding:18px 4%}article{margin:0 auto 23px;max-width:820px;overflow-wrap:anywhere}.body{white-space:pre-wrap;line-height:1.55}.name{color:var(--pop);font-weight:650}.mine{color:#8bdfce}blockquote{margin:4px 0 7px;padding:2px 10px;border-left:2px solid #74748a;color:var(--f);font-size:13px}#status{max-height:90px;overflow:auto;font-size:13px;color:#f0c684}#send{grid-template-columns:minmax(0,1fr) auto;align-items:end}dialog{background:#20202b;color:inherit;border:1px solid var(--rim);border-radius:20px;width:min(450px,94vw);max-height:85dvh;padding:22px}dialog::backdrop{background:#0009}#error{color:#ffb0ab;padding:0 15px}#members{margin-top:6px}#members button{font-size:13px;padding:4px 8px}.mobile{display:none}#memory button{display:block;width:100%;text-align:left;margin-top:10px;overflow-wrap:anywhere}#memory{white-space:pre-wrap;overflow-wrap:anywhere}#older{margin:0 auto 20px;display:block}#older[hidden],[hidden]{display:none!important}
+@media(max-width:660px){main{display:block}section,aside{height:100%}.opened aside,main:not(.opened) section{display:none}.mobile{display:inline}header,footer{padding:12px}input,textarea{font-size:16px}}
+</style></head><body>
+<main id="main"><aside><div class="row between"><h1>Mochi <small>Rooms</small></h1><a href="/">Workspace ↗</a></div><p id="profile" class="muted"></p><br><button id="new" class="primary">+ New conversation</button><div id="list"></div><button id="rename">Edit my name</button><div id="error"></div></aside>
+<section><header><div class="row"><button class="mobile" id="back">‹ Rooms</button><h2 id="title">Your conversations</h2></div><div id="members" class="row"></div></header>
+<div id="log" aria-live="polite"><p class="muted">Start a conversation or choose one from the sidebar.</p></div>
+<footer id="foot" hidden><div id="status"></div><div id="quote" class="muted"></div><div id="hint" class="muted"></div><form id="send"><textarea id="body" rows="2" maxlength="32000" aria-label="Message" placeholder="Write a message…" required></textarea><button class="primary">Send</button></form></footer></section></main>
+<dialog id="person"><form id="identify"><h2>What should we call you?</h2><input id="name" placeholder="Your name" autocomplete="name" maxlength="60" required><button class="primary">Save name</button></form></dialog>
+<dialog id="picker"><form id="create"><div class="row between"><h2>New conversation</h2><button type="button" class="dismiss">Close</button></div><input id="group" placeholder="Group name (leave blank for a DM)" maxlength="80"><div id="choices"></div><small>Choose one person or Mochi for a DM. Give the chat a name to make a group. Other people appear once they open Rooms and set their name.</small><button class="primary">Open conversation</button></form></dialog>
+<dialog id="mind"><div class="row between"><h2 id="whose"></h2><button class="dismiss">Close</button></div><p class="muted">Across all chats. Click an excerpt to zoom.</p><div id="memory"></div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), el=(tag,txt,cls)=>{let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n},
+ btn=(label,fn,cls)=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;return b};
+let data,chat=Number(location.hash.slice(1))||0,replyTarget=null,revision=0,previous='',older=[],drafts={},sending=false;
+const actor=id=>data.actors.find(a=>a.id===id), label=c=>c.title||actor(c.people.find(id=>id!==data.me)).name;
+const profile=localStorage.mochiRoomsId||=crypto.randomUUID().replaceAll('-','');
+async function request(obj,id=chat,before=0){
+ const headers={'X-Mochi-Profile':profile};
+ const r=await fetch(obj?'/rooms/do':`/rooms/data?chat=${id}&before=${before}`,obj?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(obj)}:{headers,cache:'no-store'});
+ if(r.redirected){location.assign(r.url);throw Error('Sign in again')}
+ const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d
+}
+let autoTag='';
+function resetReply(){replyTarget=null;autoTag='';$('quote').replaceChildren()}
+function cancelReply(){const b=$('body');if(autoTag&&b.value.startsWith(autoTag))b.value=b.value.slice(autoTag.length);resetReply()}
+function select(id){
+ drafts[chat]={text:$('body').value,reply:replyTarget,tag:autoTag};chat=id;location.hash=id||'';older=[];previous='';resetReply();
+ $('body').value=drafts[id]?.text||'';autoTag=drafts[id]?.tag||'';if(drafts[id]?.reply)setQuote(drafts[id].reply);
+ $('main').classList.toggle('opened',!!id);$('log').replaceChildren();$('foot').hidden=true;refresh(true)
+}
+function setQuote(m){replyTarget=m;$('quote').replaceChildren(el('span',`↳ ${actor(m.author).name}: ${m.body.slice(0,80)}`),btn('Cancel',cancelReply,'link'))}
+function mention(a){const box=$('body'),tag='@'+a.handle+' ';box.focus();if(box.value.startsWith(tag))return '';box.value=tag+box.value;return tag}
+async function mind(a,node){
+ const r=await request({op:'memory',actor:a.id,...(node?{first:node.first,size:node.size}:{})});$('whose').textContent=a.name+' · memory';
+ const m=$('memory');m.replaceChildren();if(node)m.append(btn('↑ Full timeline',()=>mind(a),'link'));
+ if(!r.items.length)m.append('No messages yet.');
+ for(const s of r.items)m.append(s.size?btn(`${s.size} · ${s.sample}`,()=>mind(a,s)):el('article',`#${s.id} · @${s.handle}\n${s.body}`));
+ if(!$('mind').open)$('mind').showModal()
+}
+function render(jump){
+ const current=data.chats.find(c=>c.id===chat),log=$('log'),atEnd=log.scrollHeight-log.clientHeight-log.scrollTop<80;
+ $('main').classList.toggle('opened',!!current);$('profile').textContent='@'+actor(data.me).handle;
+ $('list').replaceChildren(...data.chats.map(c=>btn((c.direct?'':'# ')+label(c),()=>select(c.id),c.id===chat?'selected':'')));
+ $('foot').hidden=!current;if(!current)return;
+ $('title').textContent=label(current);$('members').replaceChildren();
+ for(const id of current.people){const a=actor(id);$('members').append(btn('@'+a.handle,()=>mention(a)));if(a.path)$('members').append(btn('Memory',()=>mind(a),'link'))}
+ $('hint').textContent=current.direct?'Direct message': 'Only @mentions wake Mochis. Reply adds one for you.';
+ $('status').replaceChildren();for(const j of data.jobs){const a=actor(j.actor),s=el('div',`${a.name} · #${j.post} · ${j.error||j.state} `);if(a.approval){const link=el('a','Review approval ↗');link.href='/bot/'+encodeURIComponent(a.path.split('/').pop().replace(/\.ipynb$/,''));link.target='_blank';s.append(link)}$('status').append(s)}
+ const all=[...new Map([...older,...data.messages].map(m=>[m.id,m])).values()];log.replaceChildren();
+ if(all.length>=60&&!older.done){const load=btn('Older messages',async()=>{const id=chat,r=await request(null,id,all[0].id);if(id!==chat)return;let height=log.scrollHeight;older=[...r.messages,...all];older.done=r.messages.length<60;render(false);log.scrollTop+=log.scrollHeight-height});load.id='older';log.append(load)}
+ for(const m of all){const a=actor(m.author),row=el('article'),h=el('div',null,'row');row.id='p'+m.id;
+ h.append(el('span',a.name,a.id===data.me?'name mine':'name'),el('small','@'+a.handle),el('time',new Date(m.at.replace(' ','T')+'Z').toLocaleString()),btn('Reply',()=>{cancelReply();setQuote(m);if(!current.direct)autoTag=mention(a);$('body').focus()},'link'));row.append(h);
+ if(m.parent){const p=all.find(x=>x.id===m.parent);row.append(el('blockquote',p?`@${actor(p.author).handle}: ${p.body.slice(0,120)}`:`Reply to #${m.parent}`))}
+ row.append(el('div',m.body,'body'));log.append(row)}
+ if(jump||atEnd)log.scrollTop=log.scrollHeight
+}
+async function refresh(jump=false){const rev=++revision;try{const d=await request(null);if(rev!==revision)return;
+ if(!d.me){if(!$('person').open)$('person').showModal();return}
+ const hash=JSON.stringify(d);if(hash===previous&&!jump)return;data=d;render(jump);previous=hash;$('error').textContent=''
+ }catch(e){$('error').textContent=e.message;if(jump&&chat){chat=0;location.hash='';refresh()}}}
+$('rename').onclick=()=>$('person').showModal();$('back').onclick=()=>select(0);
+$('identify').onsubmit=async e=>{e.preventDefault();await request({op:'name',name:$('name').value});$('person').close();refresh()};
+$('new').onclick=()=>{if(!data)return;$('group').value='';$('choices').replaceChildren();for(const a of data.actors){if(a.id===data.me)continue;let l=el('label'),i=el('input');i.type='checkbox';i.value=a.id;l.append(i,` ${a.name} · @${a.handle}${a.path?' · Mochi':''}`);$('choices').append(l)}$('picker').showModal()};
+$('create').onsubmit=async e=>{e.preventDefault();const people=[...$('choices').querySelectorAll(':checked')].map(i=>Number(i.value));const d=await request({op:'create',people,title:$('group').value});$('picker').close();select(d.chat)};
+$('send').onsubmit=async e=>{e.preventDefault();if(sending)return;const id=chat,body=$('body').value;if(!body.trim())return;sending=true;
+ try{await request({op:'send',chat:id,body,parent:replyTarget?.id});if(id===chat&&body===$('body').value){$('body').value='';resetReply();$('body').focus()}else if(drafts[id]?.text===body)delete drafts[id];refresh(true)}finally{sending=false}};
+$('body').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
+document.querySelectorAll('.dismiss').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+window.onunhandledrejection=e=>alert(e.reason.message);window.onhashchange=()=>{const id=Number(location.hash.slice(1))||0;if(id!==chat)select(id)};
+refresh(true);setInterval(()=>{if(!document.hidden)refresh()},2000);
+</script></body></html>

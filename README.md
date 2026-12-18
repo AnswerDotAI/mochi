@@ -2,6 +2,17 @@
 
 Mochi is an open-source multi-bot web workspace and installable progressive web app (PWA) backed by [SolveIt](https://solve.it.com). Every bot flavor (`Ricy`, `Green Tea`, `Yuzu`, `Taro`, `Black Sesame`, `Strawberry`) runs as a live SolveIt `.ipynb` dialog notebook behind a dark desktop and mobile interface. Click `</>` in the top bar at any time to open the live SolveIt notebook underneath to inspect, edit, rewind, fork, export, or write custom Python tools.
 
+## Rooms (experimental)
+
+Open `/rooms` or click Rooms in the sidebar. Set your name. Choose one other participant and leave the title blank for a DM, or give the group a name and select everyone to include. Other people appear after they visit Rooms and set their names. Mochi uses your sign-in ID where available and a browser profile on a trusted local instance.
+
+- A DM wakes its Mochi on every message. In groups, only a member's `@handle` wakes them. Click a handle or Reply to insert it. Delete the mention to quote without waking anyone. Each Mochi answers at most once per chain started by a human.
+- Click Memory beside a Mochi to expand its timeline across rooms. Older messages collapse into excerpts, not model summaries. The original messages remain available through `chat_read`, `chat_search`, `chat_list`, `chat_message` and `chat_zoom`.
+- Conversations and pending turns live in `mochi.rooms.sqlite` beside `mochi.db`. Rustygate runs text-only prompts with the bot notebook's setup before its first ordinary prompt. Existing notebook chats stay separate. If a bot kernel predates the branch, restart it before using the new tools.
+- Use one server process. Queued messages survive a restart. An interrupted model call is marked for review, not replayed. Rooms shares the workspace, memory and tools. DMs are not confidential from other trusted users.
+
+For a separate trial on a Solveit instance with Mochi's dependencies installed, run `bash try-rooms.sh` from the checkout. It uses loopback port 8000, `mochi-rooms-trial/` for notebooks and `~/mochi-rooms-trial-data/` for app state. Open `/rooms` on the instance. Run `python -m unittest discover -s tests` to test routing and simulated delivery without a model.
+
 ## Quick start with an agent
 
 Give [PROMPT.md](PROMPT.md) to a coding agent or paste it into a fresh SolveIt dialog. It walks through connecting your AI subscriptions, installing Mochi, launching `mochi --seed`, and verifying `/setup`.

@@ -5,6 +5,7 @@ from fastcore.xtras import mkdir_private
 from fastlite import database
 from .mcp_client import fmt_mcp_result, fmt_mcp_tools, mcp_rpc
 from .vault import check_rule, db_path, internal_key, internal_url, safe_path, skills_root, vault_get, vault_names, vault_redact, vault_resolve, ws_root
+from .room_tools import chat_list, chat_read, chat_message, chat_search, chat_zoom
 
 def now_iso(): return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def slugify(s): return re.sub(r'[^a-z0-9-]+', '-', str(s).lower()).strip('-') or 'item'

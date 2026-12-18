@@ -218,7 +218,7 @@ class BotHub:
         return self._register_bot(path, nm, pk, role.strip(), avatar=avatar, vibe=vibe.strip())
 
     async def start_turn(self, path, text):
-        if path in self.tasks and not self.tasks[path].done(): return False
+        if path in self._active_calls or (path in self.tasks and not self.tasks[path].done()): return False
         self.tasks[path] = asyncio.create_task(self._run_turn(path, text))
         return True
 

@@ -13,7 +13,7 @@ Goal: deploy Mochi (`solveit_bot`) on the user's SolveIt instance, locked to the
 ## Install and launch (authenticated SolveIt terminal)
 
 - Verify env: `test -n "$AAI_USER_KEY"` (never print value) /dialog and `AUTORUN` kernels strip `AAI_USER_KEY`, making public `solve_auth` fail closed (`503`)
-- Clone and install: `git clone https://github.com/erikgaas/mochi.git /app/data/mochi`; `uv pip install --system -e "/app/data/mochi[browser]"` (omit `--system` in a venv)
+- Clone and install: `git clone https://github.com/AnswerDotAI/mochi.git /app/data/mochi`; `uv pip install --system -e "/app/data/mochi[browser]"` (omit `--system` in a venv)
 - Rootless Chromium: `PLAYWRIGHT_BROWSERS_PATH=/app/data/.cache/ms-playwright playwright install chromium`
 - Missing Debian Bookworm libs: `mkdir -p /tmp/deb && cd /tmp/deb && apt-get download libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libxcomposite1 libxdamage1 && for f in *.deb; do dpkg-deb -x "$f" /app/data/.local/chrome-libs; done && cd /app/data && rm -rf /tmp/deb` /`browser.py` prepends `/app/data/.local/chrome-libs/usr/lib/x86_64-linux-gnu` and resolves `executable_path`
 - Single-owner auth: `mkdir -p /app/data/mochi_data`; write `<OWNER_EMAIL>` to `/app/data/mochi_data/.auth_email`; `chmod 600 /app/data/mochi_data/.auth_email`; delete any `/app/data/AUTORUN/*solvebot*` or `*mochi*` binding port `8000`

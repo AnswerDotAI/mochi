@@ -49,7 +49,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .gb-rail-btn:hover { background: var(--hover); color: var(--ink); }
 .gb-rail-btn svg { width: 18px; height: 18px; flex: none; }
 .gb-me { width: 28px; height: 28px; border-radius: 99px; background: linear-gradient(135deg, #3f3f46, #27272a); border: 1px solid var(--line2); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #e4e4e7; flex: none; }
-.gb-stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.gb-stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 .gb-top { position: absolute; top: 0; left: 0; right: 0; min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: max(10px, env(safe-area-inset-top)) 14px 8px; pointer-events: none; z-index: 10; background: linear-gradient(to bottom, rgba(18,18,19,.95) 55%, rgba(18,18,19,0)); }
 .gb-top > * { pointer-events: auto; }
 .gb-top-left, .gb-top-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -164,7 +164,22 @@ dialog.gb-dlg::backdrop { background: rgba(0,0,0,.68); backdrop-filter: blur(5px
 .gb-checkin { background: #191c22; border: 1px solid rgba(56,189,248,.22); border-radius: 16px; padding: 10px 14px; font-size: 13.5px; }
 .gb-cbtn.listening { color: #fca5a5; background: rgba(239,68,68,.18); animation: gb-pulse 1.1s infinite; }
 .gb-drawer.wide { width: min(980px, 96vw); transition: width .18s ease; }
-.gb-drawer.wide.full { width: 100vw; border-left: 0; }
+.gb-drawer-bg.full { position: fixed; inset: 0; z-index: 50; background: var(--bg); }
+.gb-drawer-bg.full .gb-drawer { width: 100vw; max-width: none; border-left: 0; box-shadow: none; }
+#shell:has(#page-drawer.open #computer-canvas) .gb-comp-btn { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 45%, var(--line)); background: color-mix(in srgb, var(--acc) 14%, var(--pill)); }
+@media (min-width: 960px) {
+  .gb-drawer-bg:not(.full) { position: static; inset: auto; background: none; backdrop-filter: none; z-index: auto; flex: none; height: 100%; }
+  .gb-drawer-bg:not(.full) .gb-drawer { width: clamp(420px, 46vw, 720px); max-width: calc(100vw - 400px); box-shadow: none; }
+  .gb-drawer-bg:not(.full) .gb-drawer.wide { width: clamp(460px, 54vw, 880px); max-width: calc(100vw - 400px); }
+}
+@container (max-width: 620px) {
+  .gb-top { padding: max(10px, env(safe-area-inset-top)) 10px 8px; gap: 6px; }
+  .gb-top .gb-mob-hide { display: none !important; }
+  .gb-pill { padding: 0 10px; }
+  .gb-pill.bot { max-width: 145px; padding: 0 10px 0 6px; }
+  .gb-log { padding: 62px 14px 20px; }
+  .gb-comp-wrap { padding: 6px 14px max(14px, env(safe-area-inset-bottom)); }
+}
 .gb-comp-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: #101012; }
 .gb-comp-url { flex: 1; min-width: 0; background: #19191d; border: 1px solid var(--line2); border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--ink); outline: 0; }
 .gb-comp-url:focus { border-color: rgba(255,255,255,.32); }
@@ -316,10 +331,12 @@ JS = r"""
     document.getElementById('plus-menu')?.classList.add('gb-hidden');
     htmx.ajax('GET', '/partials/drawer?slug=' + encodeURIComponent(slug), {swap: 'none'});
   };
+  window.gbToggleDrawerFull = () => document.getElementById('page-drawer')?.classList.toggle('full');
   window.gbCloseDrawer = () => {
     gbCloseCompWS();
     const d = document.getElementById('page-drawer');
-    if (d) { d.classList.remove('open'); const f = d.querySelector('iframe'); if (f) f.src = 'about:blank'; }
+    if (d) { d.classList.remove('open', 'full'); const f = d.querySelector('iframe'); if (f) f.src = 'about:blank'; }
+    scrollLog();
   };
   window.gbSend = txt => {
     const ta = document.getElementById('chat-input');
@@ -351,6 +368,8 @@ JS = r"""
     if (window._gbCWS?.readyState === 1) window._gbCWS.send(JSON.stringify(msg));
   };
   window.gbOpenComputer = () => {
+    const d = document.getElementById('page-drawer');
+    if (d?.classList.contains('open') && document.getElementById('computer-canvas')) { gbCloseDrawer(); return; }
     gbCloseCompWS();
     document.getElementById('hub-dlg')?.close();
     document.getElementById('plus-menu')?.classList.add('gb-hidden');
@@ -380,7 +399,10 @@ JS = r"""
   window.gbCompTeach = async () => {
     const inp = document.getElementById('comp-skill-name');
     const r = await fetch('/browser/record/teach', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: inp?.value || '', bot: sh()?.dataset.bot || ''})});
-    if (r.ok) { if (inp) inp.value = ''; gbCloseDrawer(); }
+    if (r.ok) {
+      if (inp) inp.value = '';
+      if (window.innerWidth < 960 || document.getElementById('page-drawer')?.classList.contains('full')) gbCloseDrawer();
+    }
   };
   const gbConnectComputer = () => {
     const cvs = document.getElementById('computer-canvas');
@@ -817,7 +839,7 @@ def chat_pane_ui(bot, msgs, minfo=None):
         ),
         Div(
             model_pill_ui(bot, minfo),
-            Button(NotStr(ICONS['screen']), type='button', cls='gb-pill icon', title='Computer Screen', onclick='gbOpenComputer()'),
+            Button(NotStr(ICONS['screen']), type='button', cls='gb-pill icon gb-comp-btn', title='Computer Screen', onclick='gbOpenComputer()'),
             A('</>', href=hub.rusty.link(path), target='_blank', cls='gb-pill icon gb-code-pill', title='Open live SolveIt notebook'),
             Button(NotStr(ICONS['share']), Span('Share', cls='gb-mob-hide'), type='button', cls='gb-pill', title='Share', hx_get=f'/partials/share?slug={slug}', onclick="gbOpen('share-dlg')"),
             cls='gb-top-right'
@@ -861,6 +883,7 @@ def drawer_ui(pg=None):
         Div(
             A('Open ↗', href=f'/pages/{pg["slug"]}', target='_blank', cls='gb-btn'),
             hood_link(hub.rusty.link(pg['bot_path'], pg['msg_id'] or None), '') if pg['bot_path'] else '',
+            Button('⤢', type='button', cls='gb-btn ghost gb-mob-hide', title='Expand / collapse width', onclick='gbToggleDrawerFull()'),
             Button('✕', type='button', cls='gb-btn ghost', title='Close (Esc)', onclick='gbCloseDrawer()'),
             cls='gb-row'
         ),
@@ -877,7 +900,7 @@ def computer_drawer_ui(st=None):
             Button(Span(cls='gb-rec-dot'), Span('Stop' if rec else 'Record', id='comp-rec-lbl'), id='comp-rec-btn', type='button', cls=f'gb-btn gb-rec-btn{" on" if rec else ""}', title='Record walkthrough as a Skill', onclick='gbCompToggleRec()'),
             Button('🔑', Span('Vault', cls='gb-mob-hide'), id='comp-vault-btn', type='button', cls='gb-btn', title='Insert Vault secret into focused field', onclick="gbToggleMenu('comp-vault-pop')"),
             Button('⌨', type='button', cls='gb-btn gb-desk-hide', title='Show keyboard (mobile)', onclick='gbCompMobKb()'),
-            Button('⤢', type='button', cls='gb-btn ghost gb-mob-hide', title='Expand / collapse width', onclick="document.querySelector('#page-drawer .gb-drawer')?.classList.toggle('full')"),
+            Button('⤢', type='button', cls='gb-btn ghost gb-mob-hide', title='Expand / collapse width', onclick='gbToggleDrawerFull()'),
             Button('✕', type='button', cls='gb-btn ghost', title='Close (Esc)', onclick='gbCloseDrawer()'),
             cls='gb-row'
         ),

@@ -2,7 +2,7 @@ import json, httpx
 from .vault import vault_redact, vault_resolve
 
 MCP_HDRS = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}
-INIT_PARAMS = {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'solvebot', 'version': '0.1'}}
+INIT_PARAMS = {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'mochi', 'version': '0.1'}}
 
 def _parse_mcp(r):
     ct = r.headers.get('content-type', '').lower()

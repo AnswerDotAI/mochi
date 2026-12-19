@@ -13,6 +13,7 @@ dependencies = [
     "fastlite",
     "fastcore>=2.3.24",
     "fastcdp>=0.0.40",
+    "solvelink>=0.0.14",
     "httpx",
     "html2text",
     "mistlefoot",

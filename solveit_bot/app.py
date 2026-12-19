@@ -190,6 +190,11 @@ dialog.gb-dlg::backdrop { background: rgba(0,0,0,.68); backdrop-filter: blur(5px
 .gb-screen-cvs:focus { border-color: color-mix(in srgb, var(--acc) 55%, var(--line2)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 22%, transparent), 0 12px 40px rgba(0,0,0,.5); }
 .gb-comp-badge { position: absolute; bottom: 18px; right: 18px; pointer-events: none; padding: 4px 10px; border-radius: 999px; background: rgba(18,18,21,.84); border: 1px solid var(--line2); color: var(--muted); font-size: 11.5px; backdrop-filter: blur(8px); }
 .gb-comp-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; color: var(--muted); text-align: center; padding: 24px; }
+.gb-seg { display: inline-flex; align-items: center; gap: 2px; background: #141417; border: 1px solid var(--line2); border-radius: 999px; padding: 2px; }
+.gb-seg-btn { border: 0; background: transparent; color: var(--muted); padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 550; cursor: pointer; white-space: nowrap; }
+.gb-seg-btn:hover { color: var(--ink); }
+.gb-seg-btn.on { background: #27272d; color: var(--ink); }
+.gb-comp-setup { position: absolute; z-index: 4; max-width: min(440px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow-y: auto; background: #16161a; border: 1px solid var(--line2); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; box-shadow: 0 20px 60px rgba(0,0,0,.72); }
 .gb-rec-btn.on { color: #fca5a5; border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.16); }
 .gb-rec-dot { width: 8px; height: 8px; border-radius: 99px; background: #ef4444; display: inline-block; }
 .gb-rec-btn.on .gb-rec-dot { animation: gb-pulse 1s infinite; }
@@ -408,6 +413,7 @@ JS = r"""
     const cvs = document.getElementById('computer-canvas');
     if (!cvs || cvs.dataset.bound) return;
     cvs.dataset.bound = '1';
+    gbCloseCompWS();
     const ctx = cvs.getContext('2d');
     const bn = document.querySelector('.gb-bot-title')?.textContent?.trim();
     const tb = document.getElementById('comp-teach-btn');
@@ -421,7 +427,7 @@ JS = r"""
       btn?.classList.toggle('on', !!rec);
       if (lbl) lbl.textContent = rec ? 'Stop' : 'Record';
       if (dot) dot.style.background = rec ? 'var(--err)' : 'var(--ok)';
-      if (st) st.textContent = rec ? ('Recording · ' + steps.length) : 'Live';
+      if (st) { delete st.dataset.err; st.textContent = rec ? ('Recording · ' + steps.length) : (cvs.dataset.mode === 'custom' ? 'Live · Custom' : cvs.dataset.mode === 'chrome' ? 'Live · My Chrome' : 'Live'); }
       tray?.classList.toggle('gb-hidden', !rec && !steps.length);
       if (title) title.textContent = rec ? ('Recording walkthrough (' + steps.length + ')') : ('Recorded walkthrough (' + steps.length + ' steps)');
       save?.classList.toggle('gb-hidden', !!rec || !steps.length);
@@ -440,35 +446,49 @@ JS = r"""
     const ws = window._gbCWS = new WebSocket(proto + location.host + '/ws/computer');
     ws.binaryType = 'blob';
     ws.onopen = () => {
+      if (window._gbCWS !== ws) return;
       const dot = document.getElementById('comp-dot'), st = document.getElementById('comp-status');
       if (dot) dot.style.background = 'var(--warn)';
-      if (st) st.textContent = 'Starting browser...';
+      if (st) st.textContent = cvs.dataset.mode === 'container' ? 'Starting browser...' : 'Connecting to Chrome...';
     };
     ws.onmessage = ev => {
+      if (window._gbCWS !== ws) return;
       if (ev.data instanceof Blob) {
-        createImageBitmap(ev.data).then(bmp => { ctx.drawImage(bmp, 0, 0, 1280, 800); bmp.close(); }).catch(() => {});
+        createImageBitmap(ev.data).then(bmp => { ctx.drawImage(bmp, 0, 0, cvs.width, cvs.height); bmp.close(); }).catch(() => {});
         return;
       }
       const d = JSON.parse(ev.data);
       if (d.type === 'state') {
+        if (d.vw && d.vh && (cvs.width !== d.vw || cvs.height !== d.vh)) {
+          cvs.width = d.vw; cvs.height = d.vh; cvs.style.aspectRatio = d.vw + '/' + d.vh;
+        }
+        if (d.active) document.getElementById('comp-setup')?.classList.add('gb-hidden');
         const u = document.getElementById('comp-url'), empty = document.getElementById('comp-empty');
         const real = d.url && d.url !== 'about:blank';
         if (u && document.activeElement !== u) u.value = real ? d.url : '';
         empty?.classList.toggle('gb-hidden', !!real);
         renderRec(d.recording, d.steps || []);
       } else if (d.type === 'record') renderRec(d.recording, d.steps || []);
-      else if (d.type === 'error') { const st = document.getElementById('comp-status'); if (st) { st.dataset.err = '1'; st.textContent = d.message || 'Browser error'; } }
+      else if (d.type === 'offline') {
+        const dot = document.getElementById('comp-dot'), st = document.getElementById('comp-status'), err = document.getElementById('comp-setup-err');
+        if (dot) dot.style.background = 'var(--warn)';
+        if (st) { st.dataset.err = '1'; st.textContent = 'Offline'; }
+        if (err) err.textContent = d.message || 'Browser is offline.';
+        document.getElementById('comp-setup')?.classList.remove('gb-hidden');
+        document.getElementById('comp-empty')?.classList.add('gb-hidden');
+      } else if (d.type === 'error') { const st = document.getElementById('comp-status'); if (st) { st.dataset.err = '1'; st.textContent = d.message || 'Browser error'; } }
     };
     ws.onclose = () => {
+      if (window._gbCWS !== ws) return;
       const dot = document.getElementById('comp-dot'), st = document.getElementById('comp-status');
-      if (dot) dot.style.background = 'var(--dim)';
+      if (dot && !st?.dataset.err) dot.style.background = 'var(--dim)';
       if (st && !st.dataset.err) st.textContent = 'Disconnected';
     };
     const xy = e => {
       const rc = cvs.getBoundingClientRect();
       return {
-        x: Math.max(0, Math.min(1280, Math.round((e.clientX - rc.left) / rc.width * 1280))),
-        y: Math.max(0, Math.min(800, Math.round((e.clientY - rc.top) / rc.height * 800))),
+        x: Math.max(0, Math.min(cvs.width, Math.round((e.clientX - rc.left) / rc.width * cvs.width))),
+        y: Math.max(0, Math.min(cvs.height, Math.round((e.clientY - rc.top) / rc.height * cvs.height))),
       };
     };
     const mods = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
@@ -899,8 +919,15 @@ def drawer_ui(pg=None):
 def computer_drawer_ui(st=None):
     st, vkeys = st or {}, vault_names()
     rec, steps = bool(st.get('recording')), st.get('steps') or []
+    mode, vw, vh = st.get('mode') or 'container', int(st.get('vw') or 1280), int(st.get('vh') or 800)
+    mode_seg = Div(
+        Button('Container', type='button', cls=f'gb-seg-btn{" on" if mode == "container" else ""}', hx_post='/browser/mode', hx_vals='{"mode":"container"}', hx_swap='none'),
+        Button('My Chrome', type='button', cls=f'gb-seg-btn{" on" if mode != "container" else ""}', hx_post='/browser/mode', hx_vals='{"mode":"chrome"}', hx_swap='none'),
+        Button('⚙', type='button', cls='gb-seg-btn', title='Chrome connection setup', onclick="document.getElementById('comp-setup')?.classList.toggle('gb-hidden')"),
+        cls='gb-seg'
+    )
     hdr = Div(
-        Div(Span(id='comp-dot', cls='gb-dot'), Strong('Computer', style='font-size:14px'), Span('Connecting...', id='comp-status', style='font-size:11.5px;color:var(--muted)'), cls='gb-row'),
+        Div(Span(id='comp-dot', cls='gb-dot'), Strong('Computer', style='font-size:14px'), mode_seg, Span('Connecting...', id='comp-status', style='font-size:11.5px;color:var(--muted)'), cls='gb-row', style='flex-wrap:wrap;gap:6px'),
         Div(
             Button(Span(cls='gb-rec-dot'), Span('Stop' if rec else 'Record', id='comp-rec-lbl'), id='comp-rec-btn', type='button', cls=f'gb-btn gb-rec-btn{" on" if rec else ""}', title='Record walkthrough as a Skill', onclick='gbCompToggleRec()'),
             Button('🔑', Span('Vault', cls='gb-mob-hide'), id='comp-vault-btn', type='button', cls='gb-btn', title='Insert Vault secret into focused field', onclick="gbToggleMenu('comp-vault-pop')"),
@@ -909,7 +936,7 @@ def computer_drawer_ui(st=None):
             Button('✕', type='button', cls='gb-btn ghost', title='Close (Esc)', onclick='gbCloseDrawer()'),
             cls='gb-row'
         ),
-        cls='gb-drawer-hdr', style='position:relative'
+        cls='gb-drawer-hdr', style='position:relative;flex-wrap:wrap'
     )
     vitems = [Button(Strong(k['key'], style='font-size:12px'), Span(k['hint'], style='font-size:11px;color:var(--dim)'), type='button', cls='gb-btn ghost', style='justify-content:space-between;width:100%', onclick=f'gbCompVault({json.dumps(k["key"])})') for k in vkeys]
     vpop = Div(*(vitems or [Span('Add secrets in Settings → Vault', style='font-size:12px;color:var(--muted);padding:4px 6px')]), id='comp-vault-pop', cls='gb-vault-pop gb-hidden')
@@ -921,8 +948,34 @@ def computer_drawer_ui(st=None):
         Button('Go', type='submit', cls='gb-btn pri', style='padding:5px 12px'),
         onsubmit='gbScreenNav(event)', cls='gb-comp-bar'
     )
+    setup_card = Div(
+        Div(Strong('Connect your Chrome browser', style='font-size:14px'), Button('✕', type='button', cls='gb-btn ghost', style='padding:2px 7px', onclick="document.getElementById('comp-setup')?.classList.add('gb-hidden')"), cls='gb-between'),
+        P(st.get('error') or 'Use your regular Chrome browser for real logins and residential IP. Bots open one background tab and never close your browser.', id='comp-setup-err', style='margin:0;font-size:12.5px;color:var(--muted)'),
+        Ol(
+            Li('Install ', A('solveit-chrome', href='https://github.com/AnswerDotAI/solveit-chrome', target='_blank', style='color:var(--acc);text-decoration:underline'), ' in Chrome (', Code('chrome://extensions'), ' → Developer mode → Load unpacked).'),
+            Li('Keep one tab open to your SolveIt instance: ', A('Open SolveIt ↗', href=hub.rusty.link_base, target='_blank', style='color:var(--acc);text-decoration:underline'), '.'),
+            Li('Click Retry below to connect.'),
+            style='margin:0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:5px;color:var(--ink)'
+        ),
+        Div(
+            Button('Retry', type='button', cls='gb-btn pri', hx_post='/browser/mode', hx_vals=json.dumps({'mode': mode if mode != 'container' else 'chrome'}), hx_swap='none'),
+            Button('Use Container', type='button', cls='gb-btn', hx_post='/browser/mode', hx_vals='{"mode":"container"}', hx_swap='none'),
+            cls='gb-row'
+        ),
+        Details(
+            Summary('Direct Chrome URL (advanced)', style='cursor:pointer;font-size:12px;color:var(--muted)'),
+            Form(
+                Input(name='cdp_url', value=st.get('cdp_url', ''), placeholder='http://127.0.0.1:9222 or ws://...', cls='gb-input', style='padding:6px 10px;font-size:12.5px'),
+                Input(type='hidden', name='mode', value='custom'),
+                Button('Connect', type='submit', cls='gb-btn'),
+                hx_post='/browser/mode', hx_swap='none', cls='gb-row', style='margin-top:8px'
+            ),
+            open=(mode == 'custom'), style='border-top:1px solid var(--line);padding-top:8px'
+        ),
+        id='comp-setup', cls=f'gb-comp-setup{"" if mode != "container" and not st.get("active") and st.get("error") else " gb-hidden"}'
+    )
     empty = Div(Strong('Live browser ready', style='font-size:15px;color:var(--ink)'), Span('Enter a website above, or click Record to teach a mochi a workflow.', style='font-size:12.5px'), id='comp-empty', cls=f'gb-comp-empty{"" if not st.get("url") or st.get("url") == "about:blank" else " gb-hidden"}')
-    scr = Div(Canvas(id='computer-canvas', width='1280', height='800', tabindex='0', cls='gb-screen-cvs'), Span('Click to control', id='comp-badge', cls='gb-comp-badge'), empty, Input(id='comp-mob-kb', cls='gb-mob-kb', autocomplete='off', autocapitalize='off', autocorrect='off'), id='comp-stage', cls='gb-screen-wrap')
+    scr = Div(Canvas(id='computer-canvas', width=str(vw), height=str(vh), data_mode=mode, style=f'aspect-ratio:{vw}/{vh}', tabindex='0', cls='gb-screen-cvs'), Span('Click to control', id='comp-badge', cls='gb-comp-badge'), empty, setup_card, Input(id='comp-mob-kb', cls='gb-mob-kb', autocomplete='off', autocapitalize='off', autocorrect='off'), id='comp-stage', cls='gb-screen-wrap')
     rec_tray = Div(
         Div(Strong('Walkthrough', id='comp-rec-title', style='font-size:12.5px'), Button('Clear', type='button', cls='gb-btn ghost', style='font-size:11.5px;padding:3px 8px', onclick="gbCompSend({op:'rec_clear'})"), cls='gb-between'),
         Div(id='comp-rec-steps', cls='gb-rec-steps'),
@@ -1127,13 +1180,19 @@ async def routines_view(): return await _hub_route('routines')
 async def market_view(): return await _hub_route('templates')
 @app.get('/connectors')
 async def conn_view(): return await _hub_route('apps')
+def _browser_check(bst):
+    m, act, exe, url = bst.get('mode', 'container'), bool(bst.get('active')), bst.get('executable') or '', bst.get('cdp_url') or ''
+    if m == 'chrome': return ('Browser (My Chrome via solvelink)', act, 'My Chrome connected' if act else ('Offline; open a SolveIt tab with solveit-chrome (container fallback ready)' if exe else 'Offline; open a SolveIt tab with solveit-chrome'))
+    if m == 'custom': return ('Browser (Direct Chrome URL)', bool(act or url), url or 'Set Direct Chrome URL in Computer drawer')
+    return ('Browser (Container Chromium)', bool(act or exe), exe or 'Not installed')
+
 @app.get('/setup')
 async def setup_view():
     minfo, bst = await asyncio.gather(hub.models_info(), hub.browser.status())
     checks = [
         ('Owner authentication enforced', auth_enabled() or not is_public_host(), 'Signed-in owner required on public hosts' if auth_enabled() else ('Local dev mode' if not is_public_host() else 'Set AAI_USER_EMAIL (or SOLVEIT_AUTH_EMAIL) and AAI_USER_KEY')),
         ('Persistent private session secret', sesskey_path().exists(), str(data_dir())),
-        ('Headless Chromium browser', bool(bst.get('ready') or bst.get('executable')), bst.get('executable') or 'Not installed'),
+        _browser_check(bst),
         ('Model catalog connected', bool(minfo['models']), f'{len(minfo["models"])} models available'),
         ('AI subscription plans connected', bool(minfo['plans']), f'{len(minfo["plans"])} plan models ready' if minfo['plans'] else 'Connect Claude, ChatGPT, or Antigravity at solve.it.com/billing#subscriptions'),
     ]
@@ -1404,6 +1463,13 @@ async def internal_restart(req):
 @app.get('/partials/computer')
 async def p_computer(): return Partial(computer_drawer_ui(await hub.browser.status()))
 
+@app.post('/browser/mode')
+async def browser_mode_rt(mode: str = 'container', cdp_url: str = None, sess=None):
+    try: await hub.browser.set_mode(mode, cdp_url=cdp_url)
+    except Exception as e:
+        if sess is not None: add_toast(sess, str(e), 'error')
+    return Partial(computer_drawer_ui(await hub.browser.status()))
+
 def _ws_authed(ws): return not auth_required() or (auth_enabled() and bool(ws.session.get('auth')))
 
 async def computer_ws(ws):
@@ -1456,9 +1522,9 @@ async def browser_rec_teach(req, sess):
 async def internal_browser_act(req):
     if not _check_internal(req): return Response('Forbidden', status_code=403)
     d = await req.json()
-    op = d.pop('op', '')
+    op, routine = d.pop('op', ''), bool(d.pop('routine', False))
     try:
-        res = await hub.browser.act(op, **d)
+        res = await hub.browser.act(op, allow_fallback=routine, **d)
         return Response(res, media_type='image/png') if op == 'screenshot' else JSONResponse(res)
     except Exception as e: return JSONResponse({'error': str(e)}, status_code=500 if op == 'screenshot' else 200)
 

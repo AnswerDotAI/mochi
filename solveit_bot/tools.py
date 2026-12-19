@@ -325,7 +325,7 @@ def notify_user(
     return 'Check-in posted.'
 
 async def _browser_act(op, timeout=25, **kw):
-    return await _internal_post('/internal/browser/act', {'op': op, **kw}, timeout=timeout)
+    return await _internal_post('/internal/browser/act', {'op': op, 'routine': bool(os.environ.get('SOLVEIT_RUN_PATH')), **kw}, timeout=timeout)
 
 async def browser_open(
     url: str, # Web page URL to open in the live headless Chromium browser
@@ -364,7 +364,7 @@ async def browser_press(
 async def browser_screenshot():
     "Capture a live screenshot of the shared Chromium browser (returned directly as an image for vision)."
     async with httpx.AsyncClient(timeout=25) as cli:
-        r = await cli.post(f'{internal_url()}/internal/browser/act', json={'op': 'screenshot', 'fmt': 'png'}, headers={'X-Internal-Key': internal_key()})
+        r = await cli.post(f'{internal_url()}/internal/browser/act', json={'op': 'screenshot', 'fmt': 'png', 'routine': bool(os.environ.get('SOLVEIT_RUN_PATH'))}, headers={'X-Internal-Key': internal_key()})
         if r.status_code != 200: return f'Browser error: {r.text}'
         data = r.content
     try:
